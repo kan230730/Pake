@@ -67,6 +67,10 @@ on:
         description: "Package formats (comma-separated: deb,appimage,rpm,zst)"
         required: false
         default: "deb"
+      inject:
+        description: "Files in repo root to inject (comma-separated .css/.js)"
+        required: false
+        default: "adblock.css,adblock.js"
 
 # Builds an app on demand for anyone who runs it; it writes nothing.
 permissions:
@@ -115,58 +119,53 @@ jobs:
           INPUT_NEW_WINDOW: ${{ inputs.new_window }}
           INPUT_MULTI_ARCH: ${{ inputs.multi_arch }}
           INPUT_TARGETS: ${{ inputs.targets }}
+          INPUT_INJECT: ${{ inputs.inject }}
         run: |
           ARGS=("$INPUT_URL" "--name" "$INPUT_NAME")
-
           if [ -n "$INPUT_ICON" ]; then
             ARGS+=("--icon" "$INPUT_ICON")
           fi
-
           if [ -n "$INPUT_WIDTH" ]; then
             ARGS+=("--width" "$INPUT_WIDTH")
           fi
-
           if [ -n "$INPUT_HEIGHT" ]; then
             ARGS+=("--height" "$INPUT_HEIGHT")
           fi
-
           if [ -n "$INPUT_MIN_WIDTH" ]; then
             ARGS+=("--min-width" "$INPUT_MIN_WIDTH")
           fi
-
           if [ -n "$INPUT_MIN_HEIGHT" ]; then
             ARGS+=("--min-height" "$INPUT_MIN_HEIGHT")
           fi
-
           if [ -n "$INPUT_APP_VERSION" ]; then
             ARGS+=("--app-version" "$INPUT_APP_VERSION")
           fi
-
           if [ "$INPUT_FULLSCREEN" == "true" ]; then
             ARGS+=("--fullscreen")
           fi
-
           if [ "$INPUT_HIDE_TITLE_BAR" == "true" ]; then
             ARGS+=("--hide-title-bar")
           fi
-
           if [ "$INPUT_NEW_WINDOW" == "true" ]; then
             ARGS+=("--new-window")
           fi
-
           if [ "$INPUT_MULTI_ARCH" == "true" ]; then
             ARGS+=("--multi-arch")
           fi
-
           if [ -n "$INPUT_TARGETS" ] && [ "$RUNNER_OS" == "Linux" ]; then
             ARGS+=("--targets" "$INPUT_TARGETS")
           fi
-
+          if [ -n "$INPUT_INJECT" ]; then
+            IFS=',' read -ra INJ <<< "$INPUT_INJECT"
+            for f in "${INJ[@]}"; do
+              f="$(echo "$f" | xargs)"
+              if [ -f "$f" ]; then ARGS+=("--inject" "$f"); else echo "::warning::Missing inject file: $f"; fi
+            done
+          fi
           printf 'Running: node dist/cli.js'
           printf ' %q' "${ARGS[@]}"
           printf '\n'
           node dist/cli.js "${ARGS[@]}"
-
       - name: Build App (Windows)
         if: runner.os == 'Windows'
         timeout-minutes: 25
@@ -185,51 +184,46 @@ jobs:
           INPUT_NEW_WINDOW: ${{ inputs.new_window }}
           INPUT_MULTI_ARCH: ${{ inputs.multi_arch }}
           INPUT_TARGETS: ${{ inputs.targets }}
+          INPUT_INJECT: ${{ inputs.inject }}
         run: |
           $args = $env:INPUT_URL, "--name", $env:INPUT_NAME
-
           # Empty environment variables are unset on Windows, so test for null too.
           if (-not [string]::IsNullOrEmpty($env:INPUT_ICON)) {
             $args += "--icon", $env:INPUT_ICON
           }
-
           if (-not [string]::IsNullOrEmpty($env:INPUT_WIDTH)) {
             $args += "--width", $env:INPUT_WIDTH
           }
-
           if (-not [string]::IsNullOrEmpty($env:INPUT_HEIGHT)) {
             $args += "--height", $env:INPUT_HEIGHT
           }
-
           if (-not [string]::IsNullOrEmpty($env:INPUT_MIN_WIDTH)) {
             $args += "--min-width", $env:INPUT_MIN_WIDTH
           }
-
           if (-not [string]::IsNullOrEmpty($env:INPUT_MIN_HEIGHT)) {
             $args += "--min-height", $env:INPUT_MIN_HEIGHT
           }
-
           if (-not [string]::IsNullOrEmpty($env:INPUT_APP_VERSION)) {
             $args += "--app-version", $env:INPUT_APP_VERSION
           }
-
           if ($env:INPUT_FULLSCREEN -eq "true") {
             $args += "--fullscreen"
           }
-
           if ($env:INPUT_HIDE_TITLE_BAR -eq "true") {
             $args += "--hide-title-bar"
           }
-
           if ($env:INPUT_NEW_WINDOW -eq "true") {
             $args += "--new-window"
           }
-
+          if (-not [string]::IsNullOrEmpty($env:INPUT_INJECT)) {
+            foreach ($f in ($env:INPUT_INJECT -split ',')) {
+              $f = $f.Trim()
+              if ($f -and (Test-Path $f)) { $args += "--inject", $f } else { Write-Warning "Missing inject file: $f" }
+            }
+          }
           Write-Host "Running: node dist/cli.js $($args -join ' ')"
           node dist/cli.js $args
-
           git checkout -- src-tauri/Cargo.lock
-
       - name: Upload DMG (macOS)
         if: runner.os == 'macOS'
         uses: actions/upload-artifact@v6
@@ -280,5 +274,5 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: ${{ inputs.name }}-Windows
-          path: ${{ inputs.name }}.msi
+          path: "*.msi"
           retention-days: 3
